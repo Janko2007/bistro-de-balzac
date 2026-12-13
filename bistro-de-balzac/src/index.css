@@ -62,7 +62,7 @@
   /* Polje je blago sivo dok ga ne diraš — pobeli tek kad kucaš u njemu.
      Tako se forma čita kao niz polja, bez mreže tamnih linija. */
   .field {
-    @apply w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-stone-900
+    @apply w-full rounded-xl border border-transparent bg-stone-100 px-3.5 py-2.5 text-stone-900
            outline-none transition
            placeholder:text-stone-400
            focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20
@@ -103,7 +103,7 @@
   /* Kartica „lebdi“ jedva primetno — jedan piksel senke umesto tamne linije.
      Zaobljenje je veće nego kod polja, pa se odmah vidi šta je grupa. */
   .card {
-    @apply rounded-3xl border border-stone-200/70 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.04)];
+    @apply rounded-3xl bg-white shadow-[0_1px_2px_rgba(28,25,23,0.04),0_4px_16px_-6px_rgba(28,25,23,0.07)];
   }
 
   /* Fotografija lokala — samo na ekranu za prijavu, zatamnjena.
