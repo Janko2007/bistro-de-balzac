@@ -5,6 +5,7 @@ import { usePersistentState } from '../lib/persist'
 import { useAuth } from '../context/AuthContext'
 import { useToast, useToastOffset } from '../context/ToastContext'
 import { supabase } from '../lib/supabaseClient'
+import { createAnnouncement } from '../lib/announcements'
 import { categoryComparator, loadCategories } from '../lib/categories'
 import { heading, printDocument, statGrid, table, textBlock } from '../lib/print'
 import CompareShifts from '../components/CompareShifts'
@@ -120,6 +121,8 @@ export default function ReportDetail() {
   const [allWorkers, setAllWorkers] = useState([])
   // Ko je tog dana radio međusmenu — pored imena stoji ikonica.
   const [midIds, setMidIds] = useState(() => new Set())
+  const [midDraft, setMidDraft] = useState(() => new Set()) // ko se u uređivanju smene upisuje u međusmenu
+  const [midVersion, setMidVersion] = useState(0)
   const [staffDraft, setStaffDraft] = useState([])
   const [categories, setCategories] = useState([])
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -231,7 +234,7 @@ export default function ReportDetail() {
     return () => {
       active = false
     }
-  }, [report?.id, report?.report_date, report?.shift, report?.staff?.length])
+  }, [report?.id, report?.report_date, report?.shift, report?.staff?.length, midVersion])
 
   /* Ceo spisak artikala — da se vidi i ono što radnik nije popisao. */
   const [catalog, setCatalog] = useState([])
@@ -381,7 +384,9 @@ export default function ReportDetail() {
   /*  Ko je radio u smeni — menja samo admin (od toga zavise dnevnice) */
   /* ---------------------------------------------------------------- */
   async function openStaffEditor() {
-    setStaffDraft((report.staff ?? []).map((s) => s.profile?.id).filter(Boolean))
+    const inShift = (report.staff ?? []).map((s) => s.profile?.id).filter(Boolean)
+    setStaffDraft(inShift)
+    setMidDraft(new Set(inShift.filter((pid) => midIds.has(pid))))
     setStaffOpen(true)
 
     if (allWorkers.length === 0) {
@@ -487,6 +492,7 @@ export default function ReportDetail() {
         .insert(toAdd.map((profileId) => ({ report_id: id, profile_id: profileId })))
       error = res.error
     }
+    if (!error && report.shift !== 'medjusmena') error = await syncMid(current)
     setWorking(false)
 
     if (error) {
@@ -494,8 +500,77 @@ export default function ReportDetail() {
       return
     }
     setStaffOpen(false)
+    setMidVersion((v) => v + 1)
     toast.success('Smena je izmenjena — dnevnice su preračunate.')
     load()
+  }
+
+  /**
+   * Upisuje ili skida međusmenu onima koje je admin označio. Međusmena je poseban izveštaj
+   * istog dana; ko je u njoj, radi i prvu i drugu smenu, pa se upisuje i u onu drugu.
+   * Vraća grešku ili null.
+   */
+  async function syncMid(current) {
+    const date = report.report_date
+    const want = new Set([...midDraft].filter((pid) => staffDraft.includes(pid)))
+    const addMid = [...want].filter((pid) => !midIds.has(pid))
+    const dropMid = current.filter((pid) => midIds.has(pid) && !want.has(pid))
+    if (addMid.length === 0 && dropMid.length === 0) return null
+
+    const find = async (shiftName) => {
+      const { data, error } = await supabase
+        .from('shift_reports')
+        .select('id')
+        .eq('report_date', date)
+        .eq('shift', shiftName)
+        .limit(1)
+      return { row: data?.[0] ?? null, error }
+    }
+    const addStaff = async (reportId, ids) => {
+      const { error } = await supabase
+        .from('shift_report_staff')
+        .insert(ids.map((profileId) => ({ report_id: reportId, profile_id: profileId })))
+      // Već upisan — nije greška.
+      return error && error.code !== '23505' ? error : null
+    }
+
+    let { row: mid, error } = await find('medjusmena')
+    if (error) return error
+
+    if (addMid.length > 0) {
+      if (!mid) {
+        const created = await supabase
+          .from('shift_reports')
+          .insert({ report_date: date, shift: 'medjusmena', created_by: profile.id, status: 'otvoren' })
+          .select('id')
+          .single()
+        if (created.error) return created.error
+        mid = created.data
+        // Međusmena prati stanje smene iz koje je upisana (da ne ostane večito u toku).
+        if (report.status !== 'otvoren') {
+          await supabase.from('shift_reports').update({ status: report.status }).eq('id', mid.id)
+        }
+      }
+      error = await addStaff(mid.id, addMid)
+      if (error) return error
+
+      // Ko radi međusmenu radi i drugu smenu tog dana (ako postoji).
+      const other = await find(report.shift === 'prva' ? 'druga' : 'prva')
+      if (other.row) {
+        error = await addStaff(other.row.id, addMid)
+        if (error) return error
+      }
+    }
+
+    if (dropMid.length > 0 && mid) {
+      const res = await supabase
+        .from('shift_report_staff')
+        .delete()
+        .eq('report_id', mid.id)
+        .in('profile_id', dropMid)
+      if (res.error) return res.error
+    }
+    return null
   }
 
   const staffIds = () => (report?.staff ?? []).map((s) => s.profile?.id).filter(Boolean)
@@ -562,8 +637,43 @@ export default function ReportDetail() {
       toast.error(errorMessage(err, 'Manjak nije poslat. Da li je puštena skripta -29?'))
       return
     }
+    // Svaki radnik kome je manjak tek sada poslat dobija i obaveštenje koje iskoči u aplikaciji.
+    const already = new Set(
+      flags ? [...flags].filter(([, f]) => f.manjak).map(([pid]) => pid) : [],
+    )
+    const lines = mismatches.map((i) => {
+      const gap = shortageOf(i)
+      const detail = gap && gap.amount ? ` — ${gap.label} ${formatQty(gap.amount)}` : ''
+      return `${i.item_name}${detail}`
+    })
+    const title = `Manjak u smeni ${formatDate(report.report_date)} (${SHIFT_SHORT[report.shift] ?? report.shift})`
+    const body = `${lines.join('\n')}\n\nSve vidiš u Profil → Moji izveštaji.`
+    let notified = 0
+    for (const pid of sendPicked) {
+      if (already.has(pid)) continue
+      try {
+        await createAnnouncement(
+          {
+            kind: 'poruka',
+            title,
+            body,
+            icon: '⚠️',
+            image_path: null,
+            effect: 'bez',
+            target_profile_id: pid,
+            subject_id: pid,
+          },
+          profile.id,
+        )
+        notified += 1
+      } catch (e) {
+        console.error(e)
+      }
+    }
     setManjakOpen(false)
-    toast.success(`Manjak je poslat: ${countLabel(sendPicked.size, 'radnik')}.`)
+    toast.success(
+      `Manjak je poslat: ${countLabel(sendPicked.size, 'radnik')}${notified > 0 ? ' i stiglo im je obaveštenje' : ''}.`,
+    )
     load()
   }
 
@@ -758,6 +868,10 @@ export default function ReportDetail() {
   const anyFix = flags ? [...flags.values()].some((f) => f.fix) : false
   const fixForMe = flags === null || !anyFix || !!myFlag?.fix
   const manjakForMe = isAdmin || flags === null || !!myFlag?.manjak
+  // Oznaka „Manjak“ umesto stanja izveštaja: admin je vidi kad je manjak poslat, radnik ako je poslat njemu.
+  const manjakShown =
+    mismatches.length > 0 &&
+    (isAdmin ? flags === null || [...flags.values()].some((f) => f.manjak) : manjakForMe)
   const sentTo = (key) =>
     flags
       ? [...flags]
@@ -787,7 +901,11 @@ export default function ReportDetail() {
               <Badge className={SHIFT_STYLES[report.shift] ?? SHIFT_STYLES.prva}>
                 {SHIFT_LABELS[report.shift]}
               </Badge>
-              <Badge className={STATUS_STYLES[report.status]}>{STATUS_LABELS[report.status]}</Badge>
+              {manjakShown ? (
+                <Badge className="bg-rose-100 text-rose-700 ring-rose-600/20">Manjak</Badge>
+              ) : (
+                <Badge className={STATUS_STYLES[report.status]}>{STATUS_LABELS[report.status]}</Badge>
+              )}
             </div>
             {/* Samo vreme. Ko je radio smenu piše ispod („U smeni radili“) — onaj
                 ko ju je otvorio ne mora da bude među njima. */}
@@ -1558,43 +1676,76 @@ export default function ReportDetail() {
         }
       >
         <p className="mb-3 text-sm text-stone-600">
-          Svako označen dobija punu dnevnicu za ovu smenu.
+          Označeni dobijaju dnevnicu.
         </p>
         <div className="space-y-1">
           {allWorkers.map((w) => {
             const on = staffDraft.includes(w.id)
+            const mid = midDraft.has(w.id)
             return (
-              <button
+              <div
                 key={w.id}
-                type="button"
-                onClick={() =>
-                  setStaffDraft((prev) =>
-                    on ? prev.filter((x) => x !== w.id) : [...prev, w.id],
-                  )
-                }
                 className={cx(
-                  'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition',
-                  on
-                    ? 'border-brand-500 bg-brand-50'
-                    : 'border-stone-200 bg-white hover:bg-stone-50',
+                  'flex items-center gap-2 rounded-xl border px-3 py-2 transition',
+                  on ? 'border-brand-500 bg-brand-50' : 'border-stone-200 bg-white hover:bg-stone-50',
                 )}
               >
-                <span
-                  className={cx(
-                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold',
-                    on ? 'bg-brand-600 text-white' : 'bg-stone-100 text-stone-400',
-                  )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffDraft((prev) => (on ? prev.filter((x) => x !== w.id) : [...prev, w.id]))
+                    // Ko se skine iz smene, skida se i iz međusmene.
+                    if (on) {
+                      setMidDraft((prev) => {
+                        const next = new Set(prev)
+                        next.delete(w.id)
+                        return next
+                      })
+                    }
+                  }}
+                  aria-pressed={on}
+                  className="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-left"
                 >
-                  {on ? '✓' : ''}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-stone-800">
-                  {w.full_name}
-                </span>
-                <span className="shrink-0 text-xs tabular-nums text-stone-500">
-                  {formatMoney(w.daily_wage, false)}
-                </span>
-              </button>
-            )
+                  <span
+                    className={cx(
+                      'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold',
+                      on ? 'bg-brand-600 text-white' : 'bg-stone-100 text-stone-400',
+                    )}
+                  >
+                    {on ? '✓' : ''}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-stone-800">
+                    {w.full_name}
+                  </span>
+                  <span className="shrink-0 text-xs tabular-nums text-stone-500">
+                    {formatMoney(w.daily_wage, false)}
+                  </span>
+                </button>
+
+                {/* Ko je radio međusmenu: radi i prvu i drugu, a dnevnica je jedna. */}
+                {on && report.shift !== 'medjusmena' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMidDraft((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(w.id)) next.delete(w.id)
+                        else next.add(w.id)
+                        return next
+                      })
+                    }
+                    aria-pressed={mid}
+                    className={cx(
+                      'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ring-inset transition',
+                      mid
+                        ? 'bg-brand-600 text-white ring-brand-600'
+                        : 'bg-white text-stone-500 ring-stone-300 hover:bg-stone-50',
+                    )}
+                  >
+                    Međusmena
+                  </button>
+                )}
+              </div>            )
           })}
           {allWorkers.length === 0 && (
             <p className="py-6 text-center text-sm text-stone-500">Učitavanje…</p>
@@ -1676,7 +1827,7 @@ export default function ReportDetail() {
       >
         <Field
           label="Šta želiš da mu poručiš?"
-          hint={`Potpisuje se tvojim imenom (${profile?.full_name || '—'}). Prazno polje briše poruku.`}
+          hint="Prazno polje briše poruku."
         >
           <Textarea
             rows={4}
@@ -1707,7 +1858,7 @@ export default function ReportDetail() {
           </div>
         }
       >
-        <Field label="Šta treba ispraviti?" hint="Radnik će videti ovu poruku uz izveštaj.">
+        <Field label="Šta treba ispraviti?">
           <Textarea
             rows={4}
             placeholder="npr. Fali stanje za točeno pivo i slika izveštaja je mutna."
@@ -1735,7 +1886,7 @@ export default function ReportDetail() {
         }
       >
         <p className="mb-2 text-[13px] text-stone-500">
-          Izabrani radnici vide koji artikli fale i poređenje sa početnim stanjem sledeće smene.
+          Izabrani radnici vide šta fali.
         </p>
         <StaffPick list={staffList} picked={sendPicked} onToggle={toggleSend} midIds={midIds} />
       </Modal>

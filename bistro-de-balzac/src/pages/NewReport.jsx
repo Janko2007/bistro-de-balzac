@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabaseClient'
 import { buildStoragePath, compressImage } from '../lib/image'
 import { loadLayout, normalizeLayout, packExtras, titleOf, unpackExtras } from '../lib/shiftForm'
 import {
+  adminAsksCount,
   carriedCategoryNames,
   categoryComparator,
   hiddenCategoryNames,
@@ -239,6 +240,7 @@ export default function NewReport() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
   const [leaveOpen, setLeaveOpen] = useState(false)
+  const [emptyCloseOpen, setEmptyCloseOpen] = useState(false)
 
   /* Reference — potrebne unutar odloženih upisa i poruka sa servera, gde
      stanje iz React-a može da bude zastarelo. */
@@ -1012,17 +1014,23 @@ export default function NewReport() {
   /*  sledećoj smeni kao početno.                                   */
   /* ------------------------------------------------------------ */
   const carriedCats = useMemo(
-    () => carriedCategoryNames(categories, reportDate),
-    [categories, reportDate],
+    () => carriedCategoryNames(categories, reportDate, shift),
+    [categories, reportDate, shift],
+  )
+
+  /** Grupe za koje je admin baš za ovu smenu tražio popis — za obaveštenje na vrhu. */
+  const adminCountNames = useMemo(
+    () => categories.filter((c) => adminAsksCount(c, reportDate, shift)).map((c) => c.name),
+    [categories, reportDate, shift],
   )
 
   /** Grupe koje se baš danas popisuju — po zatvaranju smene se upisuje datum. */
   const dueCatNames = useMemo(
     () =>
       categories
-        .filter((c) => c.is_active && Number(c.count_every_days) > 0 && isCountDue(c, reportDate))
+        .filter((c) => c.is_active && Number(c.count_every_days) > 0 && isCountDue(c, reportDate, shift))
         .map((c) => c.name),
-    [categories, reportDate],
+    [categories, reportDate, shift],
   )
 
   /* Krajnje stanje PRETHODNE smene, ponovo pročitano iz baze — ne ono što je
@@ -1246,6 +1254,24 @@ export default function NewReport() {
     setConfirmOpen(true)
   }
 
+  /** Admin: zatvara smenu bez ikakvog unosa — samo je preda, bez popisa i pazara. */
+  async function closeEmpty() {
+    setSubmitting(true)
+    try {
+      await flushPending()
+      const { error } = await supabase.from('shift_reports').update({ status: 'poslat' }).eq('id', reportId)
+      if (error) throw error
+      setEmptyCloseOpen(false)
+      toast.success('Smena je zatvorena.')
+      navigate(`/izvestaj/${reportId}`, { replace: true })
+    } catch (err) {
+      console.error(err)
+      toast.error(errorMessage(err, 'Zatvaranje nije uspelo. Proveri internet i pokušaj ponovo.'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   async function closeShift() {
     setSubmitting(true)
     try {
@@ -1447,7 +1473,19 @@ export default function NewReport() {
                   </svg>
                   Izađi iz smene
                 </Button>
-              </div>
+
+                {/* Samo admin: preda smenu bez pisanja ičega. */}
+                {isAdmin && status === 'otvoren' && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="mt-2 w-full justify-center rounded-2xl"
+                    onClick={() => setEmptyCloseOpen(true)}
+                  >
+                    Zatvori bez popisa
+                  </Button>
+                )}              </div>
             )}
           </div>
         ) : (
@@ -1473,7 +1511,7 @@ export default function NewReport() {
             </Button>
 
             {viewOnly && peek && !joinsExisting && !shiftTaken && (
-              <p className="hint">Smena još nije otvorena — uđi čim je neko otvori.</p>
+              <p className="hint">Smena još nije otvorena.</p>
             )}
 
             {(shiftTaken || midTaken) && (
@@ -1746,6 +1784,21 @@ export default function NewReport() {
             </div>
           }
         />
+
+        {/* Admin je tražio popis baš u ovoj smeni: obaveštenje, a početno stanje te grupe je prazno. */}
+        {adminCountNames.length > 0 && !adminEdit && (
+          <div className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-4 py-3.5">
+            <span className="text-xl leading-none" aria-hidden="true">
+              📣
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-amber-900">Popis: {adminCountNames.join(', ')}</p>
+              <p className="mt-0.5 text-[13px] text-amber-800">
+                Admin traži popis u ovoj smeni. Prebroj i upiši početno stanje.
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="sticky top-[57px] z-10 border-b border-stone-200 bg-white px-4 py-3">
           <Input
@@ -2271,6 +2324,32 @@ export default function NewReport() {
         <p className="text-sm text-stone-600">
           Briše se ceo popis smene. Pazar i slike ostaju.
         </p>
+      </Modal>
+
+      {/* ---------- Admin: zatvaranje smene bez popisa ---------- */}
+      <Modal
+        open={emptyCloseOpen}
+        onClose={() => !submitting && setEmptyCloseOpen(false)}
+        title="Zatvori bez popisa?"
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              disabled={submitting}
+              onClick={() => setEmptyCloseOpen(false)}
+            >
+              Ne
+            </Button>
+            <Button type="button" className="flex-1" loading={submitting} onClick={closeEmpty}>
+              Zatvori
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-stone-600">Smena se predaje prazna — bez popisa, pazara i slika.</p>
       </Modal>
 
       {/* ---------- Potvrda izlaska iz smene ---------- */}

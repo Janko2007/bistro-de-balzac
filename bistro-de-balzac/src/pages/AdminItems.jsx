@@ -402,7 +402,7 @@ export default function AdminItems({ embedded = false }) {
           <EmptyState
             icon="📦"
             title="Nema artikala"
-            description="Dodaj artikle koje radnici popisuju na kraju smene."
+            description="Dodaj prvi artikal."
             action={<Button onClick={openNew}>Dodaj prvi artikal</Button>}
           />
         ) : (
@@ -547,7 +547,7 @@ export default function AdminItems({ embedded = false }) {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         title="Preuzmi popis za štampu"
-        description="Prazan obrazac za ručni popis. Označi kategorije koje ti trebaju."
+        description="Označi kategorije."
         options={printableGroups.map(([category, catItems]) => ({
           key: category,
           label: category,
@@ -573,7 +573,7 @@ export default function AdminItems({ embedded = false }) {
             />
           </Field>
 
-          <Field label="Kategorija" hint="Novu kategoriju dodaješ dugmetom „Kategorije“.">
+          <Field label="Kategorija">
             <Select
               value={form.category}
               onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
@@ -604,7 +604,7 @@ export default function AdminItems({ embedded = false }) {
                 ))}
               </Select>
             </Field>
-            <Field label="Redosled" hint="Manji broj = više u listi.">
+            <Field label="Redosled" hint="Manji broj ide više.">
               <Input
                 type="number"
                 value={form.sort_order}

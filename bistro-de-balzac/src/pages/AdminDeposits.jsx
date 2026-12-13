@@ -566,9 +566,10 @@ export default function AdminDeposits({ embedded = false }) {
 
   return (
     <div className="space-y-4">
+      <div className={embedded ? 'card' : undefined}>
       {/* ---------- Uplate kao padajući meni (u Pregledu) ---------- */}
       {embedded && (
-        <Card className={muted ? 'opacity-90' : undefined}>
+        <div className={muted ? 'opacity-90' : undefined}>
           <div className="flex items-center">
           <button
             type="button"
@@ -619,11 +620,11 @@ export default function AdminDeposits({ embedded = false }) {
             {muted ? 'Uključi' : 'Utišaj'}
           </button>
           </div>
-        </Card>
+        </div>
       )}
 
       {(!embedded || sectionOpen) && (
-      <div className="space-y-4">
+      <div className={embedded ? undefined : 'space-y-4'}>
       {/* ---------- Koliko ima da se uplati ---------- */}
       {!embedded && (
       <StatRow className="grid-cols-2 sm:grid-cols-4">
@@ -649,7 +650,7 @@ export default function AdminDeposits({ embedded = false }) {
       )}
 
       {/* ---------- Dani koji čekaju uplatu ---------- */}
-      <Card>
+      <Card className={embedded ? '!rounded-none !shadow-none border-t border-stone-100' : undefined}>
         <CardHeader
           title="Za uplatu po danima"
           subtitle={
@@ -799,7 +800,7 @@ export default function AdminDeposits({ embedded = false }) {
       {/* ---------- Istorija uplata ----------
           Vide se poslednje tri. Ostalo se otvara strelicom na dnu ili se
           traži lupom po datumu — spisak inače preraste ceo ekran. */}
-      <Card>
+      <Card className={embedded ? '!rounded-none !shadow-none border-t border-stone-100' : undefined}>
         <CardHeader
           title="Uplaćeno"
           subtitle={filteringDeposits ? String(foundDeposits.length) : String(deposits.length)}
@@ -942,6 +943,7 @@ export default function AdminDeposits({ embedded = false }) {
 
       </div>
       )}
+      </div>
 
       {/* ================================================================ */}
       {/*  Modal: upis uplate                                              */}
@@ -981,7 +983,7 @@ export default function AdminDeposits({ embedded = false }) {
                   required
                 />
               </Field>
-              <Field label="Iznos" required hint="Ispravi ako se razlikuje od zbira.">
+              <Field label="Iznos" required>
                 <MoneyInput
                   value={form.amount ?? ''}
                   onChange={(v) => setForm((f) => ({ ...f, amount: v }))}
@@ -1078,8 +1080,7 @@ export default function AdminDeposits({ embedded = false }) {
           pazar od <strong>{formatMoney(dayToDelete?.cash ?? 0, false)}</strong>.
         </p>
         <p className="mt-2 text-[13px] text-stone-400">
-          Nestaju i dnevnice i prodaja po artiklima za taj dan. Popisi idu u korpu i mogu da se
-          vrate 12 sati (Pregled → Obrisani popisi).
+Brišu se i dnevnice i prodaja za taj dan. Popisi idu u korpu (12 sati).
         </p>
       </Modal>
     </div>

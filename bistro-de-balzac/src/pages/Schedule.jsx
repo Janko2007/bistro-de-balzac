@@ -36,10 +36,14 @@ export default function Schedule() {
   const base = !isAdmin || weekStart === thisWeek || weekStart === nextWeek ? thisWeek : weekStart
   const tabs = [base, addDays(base, 7)]
 
+  // Tamna pločica klizi između dva dugmeta i prati prst dok prevlačiš;
+  // kad pustiš, sleti na bližu nedelju. Prevlačenje preko ivice lista nedelje.
+  const trackRef = useRef(null)
   const [dx, setDx] = useState(0)
   const [dragging, setDragging] = useState(false)
   const startX = useRef(null)
   const moved = useRef(false)
+  const activeIdx = Math.max(0, tabs.indexOf(weekStart))
 
   function go(delta) {
     setWeekStart((w) => {
@@ -49,16 +53,25 @@ export default function Schedule() {
     })
   }
 
+  const half = () => (trackRef.current?.getBoundingClientRect().width ?? 0) / 2
+
   function down(e) {
     startX.current = e.clientX
     moved.current = false
-    setDragging(true)
   }
   function move(e) {
     if (startX.current === null) return
     const d = e.clientX - startX.current
-    if (Math.abs(d) > 6) moved.current = true
-    setDx(Math.max(-80, Math.min(80, d)))
+    if (!moved.current && Math.abs(d) > 6) {
+      moved.current = true
+      setDragging(true)
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        /* nije bitno */
+      }
+    }
+    if (moved.current) setDx(d)
   }
   function end(e) {
     if (startX.current === null) return
@@ -66,53 +79,69 @@ export default function Schedule() {
     startX.current = null
     setDragging(false)
     setDx(0)
-    if (d <= -50) go(1)
-    else if (d >= 50) go(-1)
+    if (!moved.current) return
+    const w = half()
+    const pos = activeIdx * w + d // gde je pločica kad se pusti
+    if (pos < -50 || pos > w + 50) {
+      // Preko ivice — pređi na susednu nedelju (admin može dalje).
+      go(pos < 0 ? -1 : 1)
+    } else {
+      const idx = pos > w / 2 ? 1 : 0
+      setWeekStart(tabs[idx])
+    }
   }
+
+  // Položaj pločice: prati prst, ali ostaje unutar trake.
+  const w = half()
+  const clampedDx = Math.max(-activeIdx * w, Math.min((1 - activeIdx) * w, dx))
+  const visualIdx = w > 0 ? (activeIdx * w + clampedDx > w / 2 ? 1 : 0) : activeIdx
 
   return (
     <div className="space-y-4">
-      {/* Izbor nedelje: dodir ili prevlačenje ulevo/desno */}
+      {/* Izbor nedelje: dodir ili prevlačenje */}
       <div
+        ref={trackRef}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={end}
         style={{ touchAction: 'pan-y' }}
-        className="select-none"
+        className="relative grid select-none grid-cols-2 rounded-2xl bg-stone-200/60 p-1"
         role="group"
         aria-label="Izbor nedelje — prevuci levo ili desno"
       >
-        <div
-          className={'grid grid-cols-2 gap-2 ' + (dragging ? '' : 'transition-transform duration-200')}
-          style={{ transform: `translateX(${dx}px)` }}
-        >
-          {tabs.map((start) => {
-            const active = weekStart === start
-            return (
-              <button
-                key={start}
-                type="button"
-                onClick={() => {
-                  // Posle prevlačenja se klik ne računa.
-                  if (!moved.current) setWeekStart(start)
-                }}
-                aria-pressed={active}
-                className={
-                  'rounded-2xl px-3 py-3 text-center transition ' +
-                  (active ? 'bg-stone-900 text-white shadow-sm' : 'bg-stone-100 text-stone-600 hover:bg-stone-200/70')
-                }
-              >
-                <span className="block text-[15px] font-extrabold leading-tight">{weekTitle(start, thisWeek)}</span>
-                <span className={'mt-0.5 block text-[11px] ' + (active ? 'text-white/70' : 'text-stone-400')}>
-                  {weekLabel(start)}
-                </span>
-              </button>
-            )
-          })}
-        </div>
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-xl bg-stone-900 shadow-sm"
+          style={{
+            transform: `translateX(calc(${activeIdx * 100}% + ${clampedDx}px))`,
+            transition: dragging ? 'none' : 'transform 340ms cubic-bezier(0.25, 0.9, 0.25, 1)',
+          }}
+        />
+        {tabs.map((start, i) => {
+          const on = visualIdx === i
+          return (
+            <button
+              key={start}
+              type="button"
+              onClick={() => {
+                // Posle prevlačenja se klik ne računa.
+                if (!moved.current) setWeekStart(start)
+              }}
+              aria-pressed={weekStart === start}
+              className={
+                'relative z-10 rounded-xl px-3 py-2.5 text-center transition-colors duration-200 ' +
+                (on ? 'text-white' : 'text-stone-600')
+              }
+            >
+              <span className="block text-[15px] font-extrabold leading-tight">{weekTitle(start, thisWeek)}</span>
+              <span className={'mt-0.5 block text-[11px] transition-colors duration-200 ' + (on ? 'text-white/70' : 'text-stone-400')}>
+                {weekLabel(start)}
+              </span>
+            </button>
+          )
+        })}
       </div>
-
       {isAdmin ? <ScheduleAdmin weekStart={weekStart} /> : <ScheduleWorker weekStart={weekStart} />}
 
       {isAdmin && <PastSchedules beforeWeek={thisWeek} onOpen={setWeekStart} />}

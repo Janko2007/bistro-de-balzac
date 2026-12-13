@@ -122,7 +122,7 @@ function PayFields({ form, setForm }) {
         </Field>
       )}
       {mode === 'dnevnica' && (
-        <Field label="Dnevnica" hint="Međusmena u dve smene istog dana je jedna dnevnica.">
+        <Field label="Dnevnica" hint="Međusmena je jedna dnevnica.">
           <MoneyInput value={form.daily_wage} onChange={(v) => set({ daily_wage: v })} />
         </Field>
       )}
@@ -258,7 +258,7 @@ function PositionField({ form, setForm, positions, onAdded }) {
   const extra = chosen.filter((p) => !positions.some((x) => x.name === p))
 
   return (
-    <Field label="Radno mesto" hint="Može ih biti i više. Vidi se svima na ekranu Tim.">
+    <Field label="Radno mesto" hint="Može ih biti više.">
       <div className="flex flex-wrap gap-1.5">
         {[...positions.map((p) => p.name), ...extra].map((name) => {
           const on = chosen.includes(name)
@@ -364,7 +364,6 @@ export default function AdminWorkers() {
   const [positions, setPositions] = useState([])
   // Radno iskustvo koje su radnici sami upisali — vidi ga samo admin.
   const [details, setDetails] = useState(new Map())
-  const [openExp, setOpenExp] = usePersistentState('workers.openExp', () => new Set()) // radnici kojima je iskustvo otvoreno
   const [badgesOpen, setBadgesOpen] = useState(false)
   const [picked, setPicked] = useState(new Set()) // u prozoru za dodelu
   const [badgeForm, setBadgeForm] = useState(null) // { id?, name, icon, description }
@@ -1212,37 +1211,22 @@ export default function AdminWorkers() {
               ))}
             </div>
           )}
-
-          {/* Radno iskustvo — radnik ga upisuje sam, vidi ga samo admin. Skriveno
-              dok se ne klikne „više“, da spisak ostane kratak. */}
-          {details.get(person.id) && (
-            <div className="mt-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setOpenExp((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(person.id)) next.delete(person.id)
-                    else next.add(person.id)
-                    return next
-                  })
-                }
-                aria-expanded={openExp.has(person.id)}
-                className="text-xs font-semibold text-brand-700 transition hover:text-brand-800"
-              >
-                {openExp.has(person.id) ? 'manje ▴' : 'više ▾'}
-              </button>
-              {openExp.has(person.id) && (
-                <p className="mt-1 whitespace-pre-line rounded-xl bg-stone-50 px-3 py-2 text-xs leading-relaxed text-stone-600 ring-1 ring-inset ring-stone-200">
-                  <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wide text-stone-400">
-                    Radno iskustvo
-                  </span>
-                  {details.get(person.id)}
-                </p>
-              )}
-            </div>
-          )}
         </div>
+
+        {/* Radno iskustvo (upisuje ga radnik, vidi ga samo admin) — sitna ikona, klik otvara prozor. */}
+        {details.get(person.id) && (
+          <button
+            type="button"
+            onClick={() => setModal({ kind: 'iskustvo', person })}
+            aria-label={`Radno iskustvo — ${person.full_name}`}
+            title="Radno iskustvo"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 active:bg-stone-200"
+          >
+            <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5zM14 3v5h5M9 13h6M9 17h4" />
+            </svg>
+          </button>
+        )}
       </div>
 
       {/* Obračun i dugmad. Na telefonu jedno ispod drugog, a na širem ekranu
@@ -1766,8 +1750,7 @@ export default function AdminWorkers() {
                       <div className="mt-2 rounded-lg bg-rose-50 p-2.5 ring-1 ring-inset ring-rose-200">
                         <p className="text-xs font-bold text-rose-900">Da li si siguran?</p>
                         <p className="mt-0.5 text-[11px] leading-relaxed text-rose-800">
-                          Briše se samo upis iz spiska. Bedž koji je radnik već dobio ostaje
-                          kod njega.
+Briše se samo upis. Bedž ostaje radniku.
                         </p>
                         <div className="mt-2 flex justify-end gap-2">
                           <Button
@@ -1862,7 +1845,6 @@ export default function AdminWorkers() {
             <Field
               label="Ime i prezime"
               required
-              hint="Ovo je ujedno i korisničko ime za prijavu."
             >
               <Input
                 value={form.full_name}
@@ -1895,7 +1877,7 @@ export default function AdminWorkers() {
 
             <PayFields form={form} setForm={setForm} />
 
-            <Field label="Lozinka" required hint="Zapiši je — radnik je dobija od tebe.">
+            <Field label="Lozinka" required>
               <div className="flex gap-2">
                 <Input
                   value={form.password}
@@ -1966,7 +1948,7 @@ export default function AdminWorkers() {
             </AvatarEditor>
 
             <form onSubmit={saveEdit} className="space-y-4">
-              <Field label="Ime i prezime" required hint="Ujedno i korisničko ime za prijavu.">
+              <Field label="Ime i prezime" required>
                 <Input
                   value={form.full_name}
                   onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))}
@@ -2053,7 +2035,7 @@ export default function AdminWorkers() {
                   </Button>
                 </div>
                 <p className="mt-2 text-xs text-rose-800">
-                  Deaktivacija samo isključuje prijavu. Brisanje uklanja nalog trajno.
+                  Deaktivacija gasi prijavu. Brisanje je trajno.
                 </p>
               </div>
             )}
@@ -2088,6 +2070,20 @@ export default function AdminWorkers() {
         </div>
       </Modal>
 
+      {/* ================================================================ */}
+      {/*  Modal: radno iskustvo                                           */}
+      {/* ================================================================ */}
+      <Modal
+        open={modal?.kind === 'iskustvo'}
+        onClose={() => setModal(null)}
+        title={modal?.person?.full_name ?? 'Radno iskustvo'}
+        size="sm"
+      >
+        <p className="text-[11px] font-bold uppercase tracking-wide text-stone-400">Radno iskustvo</p>
+        <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-stone-700">
+          {modal?.person ? details.get(modal.person.id) : ''}
+        </p>
+      </Modal>
       {/* ================================================================ */}
       {/*  Modal: brisanje                                                 */}
       {/* ================================================================ */}
@@ -2418,7 +2414,7 @@ export default function AdminWorkers() {
               />
             </Field>
 
-            <Field label="Radnik" required hint="Dobija i bedž „Radnik meseca“, ako ga imaš.">
+            <Field label="Radnik" required>
               <Select
                 value={winnerForm.profile_id}
                 onChange={(e) => setWinnerForm((f) => ({ ...f, profile_id: e.target.value }))}
@@ -2476,7 +2472,6 @@ export default function AdminWorkers() {
 
             <Field
               label="Znak"
-              hint="Klikni ponuđeni ili upiši bilo koji svoj emodži u polje."
             >
               {/* Svoj znak — tastaturom za emodžije: Windows ⊞+. , telefon 😊 */}
               <div className="flex items-center gap-2">
@@ -2515,7 +2510,7 @@ export default function AdminWorkers() {
               </div>
             </Field>
 
-            <Field label="Opis" hint="Opciono — kratko, vidi se ispod naziva.">
+            <Field label="Opis">
               <Input
                 value={badgeForm.description}
                 onChange={(e) => setBadgeForm((b) => ({ ...b, description: e.target.value }))}
@@ -2525,7 +2520,6 @@ export default function AdminWorkers() {
 
             <Field
               label="Šta je potrebno"
-              hint="Ovo radnici čitaju u Profilu, u odeljku Bedževi."
             >
               <Textarea
                 rows={3}
@@ -2782,14 +2776,13 @@ function FunctionHelp() {
     <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-inset ring-amber-200">
       <p className="font-bold">Edge Function nije objavljena</p>
       <p className="mt-1">
-        Otvaranje naloga, promena lozinke i brisanje rade preko funkcije na serveru. Objavi je sa:
+        Nalozi rade preko funkcije na serveru. Objavi je:
       </p>
       <code className="mt-1.5 block rounded bg-amber-100 px-2 py-1">
         supabase functions deploy manage-worker
       </code>
       <p className="mt-1.5">
-        Dok to ne uradiš, naloge otvaraš ručno: Supabase → Authentication → Users → „Add user“, uz
-        ✅ Auto Confirm User.
+Ručno: Supabase → Authentication → Users → Add user (Auto Confirm).
       </p>
     </div>
   )

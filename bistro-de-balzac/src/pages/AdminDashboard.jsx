@@ -256,9 +256,10 @@ export default function AdminDashboard() {
      Izdvaja samo te izveštaje u listi; brojevi iznad ostaju za ceo period. */
   const [quick, setQuick] = useState('')
 
-  // Izveštaji kojima je poslat manjak (artikli označeni + izabrani radnici).
+  // Izveštaji sa označenim manjkom (nepotvrđeni).
   const [manjakIds, setManjakIds] = useState(() => new Set())
   const reportKey = reports.map((r) => r.id).join(',')
+  const statusKey = reports.map((r) => r.status).join(',')
   useEffect(() => {
     if (reports.length === 0) {
       setManjakIds(new Set())
@@ -266,21 +267,23 @@ export default function AdminDashboard() {
     }
     let active = true
     const ids = reports.map((r) => r.id)
-    Promise.all([
-      supabase.from('shift_report_items').select('report_id').eq('check_status', 'fali').in('report_id', ids),
-      supabase.from('shift_report_staff').select('report_id').eq('manjak_sent', true).in('report_id', ids),
-    ]).then(([short, sent]) => {
-      if (!active || short.error) return
-      const marked = new Set((short.data ?? []).map((x) => x.report_id))
-      // Baza bez oznaka (skripta -29): računa se svaki izveštaj sa označenim manjkom.
-      const delivered = sent.error ? null : new Set((sent.data ?? []).map((x) => x.report_id))
-      setManjakIds(new Set([...marked].filter((id) => delivered === null || delivered.has(id))))
-    })
+    // Manjak se vidi čim su artikli označeni „fali“, ne čeka slanje radnicima.
+    // Potvrđen izveštaj je zatvoren, pa se ne računa.
+    const confirmed = new Set(reports.filter((r) => r.status === 'potvrdjen').map((r) => r.id))
+    supabase
+      .from('shift_report_items')
+      .select('report_id')
+      .eq('check_status', 'fali')
+      .in('report_id', ids)
+      .then((short) => {
+        if (!active || short.error) return
+        setManjakIds(new Set((short.data ?? []).map((x) => x.report_id).filter((id) => !confirmed.has(id))))
+      })
     return () => {
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportKey])
+  }, [reportKey, statusKey])
 
   const returnedCount = reports.filter((r) => r.status === 'vracen').length
   const visibleReports = useMemo(() => {
@@ -861,6 +864,7 @@ export default function AdminDashboard() {
                         report={report}
                         showAuthor
                         staffNames={staffOf(report)}
+                        alert={manjakIds.has(report.id) ? 'manjak' : null}
                       />
                     ))}
                   </div>
