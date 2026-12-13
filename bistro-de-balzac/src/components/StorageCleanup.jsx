@@ -142,8 +142,7 @@ export default function StorageCleanup() {
           </div>
 
           <p className="text-sm text-stone-600">
-            Slike izveštaja su jedino što s vremenom raste. Brojevi iz popisa — pazar, stanja,
-            dnevnice — zauzimaju zanemarljivo malo i <strong>nikad se ne brišu</strong>.
+            Raste samo prostor za slike. Brojevi iz popisa <strong>se nikad ne brišu</strong>.
             {oldest && ` Najstariji izveštaj je od ${formatDate(oldest)}.`}
           </p>
 
@@ -206,8 +205,7 @@ export default function StorageCleanup() {
           Nestaju samo fotografije.
         </p>
         <p className="mt-2 text-xs text-stone-500">
-          Ovo briše kopiju koja stoji u aplikaciji. Originalni fiskalni podaci ostaju tamo gde ih
-          inače čuvaš.
+Briše se samo kopija u aplikaciji.
         </p>
       </Modal>
     </>

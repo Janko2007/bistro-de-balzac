@@ -167,7 +167,7 @@ export default function ShiftFormEditor() {
               })}
             </ul>
             <p className="mt-1.5 text-[11px] text-stone-400">
-              Strelicama menjaš redosled. Ako ostaviš naziv praznim, važi početni.
+              Strelicama menjaš redosled.
             </p>
           </section>
 
@@ -269,8 +269,7 @@ export default function ShiftFormEditor() {
               </ul>
             )}
             <p className="mt-1.5 text-[11px] text-stone-400">
-              Ova polja radnik vidi u smeni u delu „Dodatno“, a upisano se vidi u izveštaju. Brisanjem polja
-              stari izveštaji ne gube ono što je već upisano.
+              Radnik ih vidi u delu „Dodatno“ smene.
             </p>
           </section>
 

@@ -163,7 +163,7 @@ export default function MyDetails({ role = '' }) {
           {hasExperience && (
             <Field
               label="Radno iskustvo"
-              hint="Gde si radio, koliko dugo, šta znaš. Vidiš ga samo ti i admin."
+              hint="Vidiš ga samo ti i admin."
             >
               <Textarea
                 rows={6}

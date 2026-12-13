@@ -320,7 +320,7 @@ export default function AnnouncementAdmin({ people }) {
               ))}
             </div>
 
-            <Field label="Kome" hint={form.kind === 'dnevnica' ? 'Dnevnica ide jednoj osobi.' : 'Svima ili samo jednoj osobi.'}>
+            <Field label="Kome">
               <Select value={form.target} onChange={(e) => set({ target: e.target.value })}>
                 {form.kind !== 'dnevnica' && <option value="">Svima</option>}
                 {form.kind === 'dnevnica' && <option value="">Izaberi…</option>}
@@ -363,7 +363,7 @@ export default function AnnouncementAdmin({ people }) {
               <Input value={form.title} onChange={(e) => set({ title: e.target.value })} placeholder="npr. Sjajna večeras!" />
             </Field>
 
-            <Field label="Podnaslov" hint="Opciono — manji red ispod naslova.">
+            <Field label="Podnaslov">
               <Input value={form.subtitle} onChange={(e) => set({ subtitle: e.target.value })} placeholder="npr. Za sve koji rade vikendom" />
             </Field>
 

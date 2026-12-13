@@ -134,7 +134,7 @@ export default function ThemePicker() {
           </div>
 
           <p className="text-[12px] text-stone-400">
-            Menja gornju traku i donju navigaciju. Pamti se na ovom telefonu.
+            Boja traka. Pamti se na ovom telefonu.
           </p>
         </div>
       )}

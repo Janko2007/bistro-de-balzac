@@ -1,11 +1,12 @@
 import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { APP_NAME } from '../lib/supabaseClient'
+import { APP_NAME, supabase } from '../lib/supabaseClient'
 import { cx } from '../lib/utils'
 import { clearPersistedState } from '../lib/persist'
 import { detectPlatform } from '../lib/platform'
 import { getPayPeriod, loadPayPeriod } from '../lib/payperiod'
+import { loadBadges } from '../lib/badges'
 import { deriveTheme, useThemeColor } from '../lib/theme'
 import Avatar from './Avatar'
 import InstallPrompt from './InstallPrompt'
@@ -114,6 +115,27 @@ export default function Layout() {
   const { profile, isAdmin, signOut } = useAuth()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
+  // Bedževi koje ova osoba ima — učitavaju se kad se otvori meni profila.
+  const [myBadges, setMyBadges] = useState([])
+  useEffect(() => {
+    if (!menuOpen || !profile?.id) return undefined
+    let active = true
+    ;(async () => {
+      try {
+        const [all, mine] = await Promise.all([
+          loadBadges(),
+          supabase.from('worker_badges').select('badge_id').eq('profile_id', profile.id),
+        ])
+        const ids = new Set((mine.data ?? []).map((r) => r.badge_id))
+        if (active) setMyBadges(all.filter((b) => ids.has(b.id)))
+      } catch {
+        /* bedževi su dodatak — meni radi i bez njih */
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [menuOpen, profile?.id])
 
   useScrollMemory()
   const platform = useMemo(detectPlatform, [])
@@ -244,7 +266,12 @@ export default function Layout() {
                 scrolled && '-translate-x-[19px] lg:translate-x-0',
               )}
             >
-              <span className="block truncate">{APP_NAME}</span>
+              <span
+                className={cx('block truncate', scrolled && 'cursor-pointer')}
+                onClick={() => scrolled && window.scrollTo({ top: 0, behavior: 'smooth' })}
+              >
+                {APP_NAME}
+              </span>
               <button
                 type="button"
                 onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -330,6 +357,20 @@ export default function Layout() {
                       <p className="truncate text-sm font-bold leading-tight">{profile?.full_name}</p>
                       <p className="mt-0.5 text-xs text-stone-400">{isAdmin ? 'Admin' : 'Radnik'}</p>
                     </div>
+                    {myBadges.length > 0 && (
+                      <ul className="flex flex-wrap justify-center gap-1 pt-0.5">
+                        {myBadges.map((b) => (
+                          <li
+                            key={b.id}
+                            title={b.name}
+                            aria-label={b.name}
+                            className="flex h-6 w-6 items-center justify-center rounded-full bg-stone-100 text-[13px] leading-none"
+                          >
+                            {b.icon}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                   <div className="p-2">
                     <button

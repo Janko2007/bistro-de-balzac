@@ -9,6 +9,7 @@ import {
   SLOT_LABELS,
   addDays,
   createWeek,
+  decideChangeRequest,
   deleteWeek,
   hasCustomTime,
   hasMid,
@@ -18,6 +19,7 @@ import {
   withHours,
   fromLocalInput,
   loadPeople,
+  loadPendingRequests,
   loadSignups,
   loadSlots,
   loadWeek,
@@ -96,6 +98,7 @@ export default function ScheduleAdmin({ weekStart }) {
   const [slots, setSlots] = useState([])
   const [people, setPeople] = useState([])
   const [working, setWorking] = useState(false)
+  const [requests, setRequests] = useState([]) // zahtevi radnika za izmenu, čekaju odluku
 
   // Otvaranje nove nedelje
   const [newLayout, setNewLayout] = useState('jedan')
@@ -132,13 +135,19 @@ export default function ScheduleAdmin({ weekStart }) {
       setPeople(ppl)
       setWeek(w)
       if (w) {
-        const [su, sl] = await Promise.all([loadSignups(w.id), loadSlots(w.id)])
+        const [su, sl, rq] = await Promise.all([
+          loadSignups(w.id),
+          loadSlots(w.id),
+          loadPendingRequests(w.id).catch(() => []),
+        ])
         setSignups(su)
         setSlots(sl)
+        setRequests(rq)
         setDeadlineInput(toLocalInput(w.signup_deadline))
       } else {
         setSignups([])
         setSlots([])
+        setRequests([])
         setNewDeadline(defaultDeadline(weekStart))
       }
     } catch (err) {
@@ -171,6 +180,19 @@ export default function ScheduleAdmin({ weekStart }) {
     } catch (err) {
       console.error(err)
       toast.error(errorMessage(err, 'Nedelja nije otvorena. Da li je puštena skripta -25?'))
+    }
+    setWorking(false)
+  }
+
+  async function decide(request, approve) {
+    setWorking(true)
+    try {
+      await decideChangeRequest(request, approve)
+      toast.success(approve ? 'Izmena je odobrena.' : 'Zahtev je odbijen.')
+      await load()
+    } catch (err) {
+      console.error(err)
+      toast.error(errorMessage(err))
     }
     setWorking(false)
   }
@@ -288,7 +310,7 @@ export default function ScheduleAdmin({ weekStart }) {
           </button>
 
           <label className="block text-[12px] font-semibold text-stone-500">
-            Rok za prijavu
+            Rok za prijavu i izmene
             <Input
               type="datetime-local"
               value={newDeadline}
@@ -340,16 +362,63 @@ export default function ScheduleAdmin({ weekStart }) {
   const thisWeek = week.week_start === mondayOf(todayISO())
   return (
     <div className="space-y-4">
+      {/* ---------- Zahtevi radnika za izmenu (posle roka) ---------- */}
+      {requests.length > 0 && (
+        <Card>
+          <CardHeader title="Zahtevi za izmenu" subtitle={`${requests.length} čeka odluku`} />
+          <ul className="divide-y divide-stone-100">
+            {requests.map((rq) => {
+              const byDay = new Map()
+              for (const it of rq.items ?? []) {
+                if (!byDay.has(it.day)) byDay.set(it.day, [])
+                byDay.get(it.day).push(it.shift)
+              }
+              const wanted = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))
+              return (
+                <li key={rq.id} className="space-y-3 px-4 py-4">
+                  <p className="text-[15px] font-bold text-stone-900">{names.get(rq.profile_id) ?? 'Radnik'}</p>
+                  {wanted.length === 0 ? (
+                    <p className="text-sm text-stone-500">Skida sve smene.</p>
+                  ) : (
+                    <ul className="space-y-1 text-sm text-stone-700">
+                      {wanted.map(([day, list]) => (
+                        <li key={day}>
+                          <span className="font-semibold capitalize">
+                            {DAY_NAMES[(new Date(`${day}T12:00:00`).getDay() + 6) % 7].slice(0, 3)}. {shortDate(day)}
+                          </span>{' '}
+                          <span className="text-stone-500">
+                            {list.map((sh) => (sh === 'medjusmena' ? 'Među' : SHIFT_INFO[sh].short)).join(', ')}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {rq.note && <p className="text-[13px] text-stone-500">„{rq.note}“</p>}
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button variant="secondary" disabled={working} onClick={() => decide(rq, false)}>
+                      Odbij
+                    </Button>
+                    <Button disabled={working} onClick={() => decide(rq, true)}>
+                      Odobri
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </Card>
+      )}
+
       {/* ---------- Podešavanja nedelje ---------- */}
       <Card>
         <CardHeader
           title={week.published ? 'Raspored je objavljen' : 'Raspored nije objavljen'}
         />
-        <div className="space-y-3 p-4">
+        <div className="space-y-5 p-5">
           {/* Izgled rasporeda: po jedna osoba ili po dvoje u smeni. */}
           <div>
             <span className="label">Izgled rasporeda</span>
-            <div className="grid gap-1.5 sm:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               {Object.entries(LAYOUTS).map(([key, l]) => (
                 <button
                   key={key}
@@ -358,7 +427,7 @@ export default function ScheduleAdmin({ weekStart }) {
                   disabled={working || slots.length > 0 || week.layout === key}
                   aria-pressed={week.layout === key}
                   className={cx(
-                    'rounded-2xl px-3.5 py-2.5 text-left transition',
+                    'rounded-2xl px-4 py-3.5 text-left transition',
                     week.layout === key
                       ? 'bg-ink text-white'
                       : 'bg-stone-100 text-stone-700 hover:bg-stone-200/70 disabled:opacity-50',
@@ -369,7 +438,7 @@ export default function ScheduleAdmin({ weekStart }) {
               ))}
             </div>
             {slots.length > 0 && (
-              <p className="hint">Izgled može da se menja dok je raspored prazan. Isprazni ga ili obriši nedelju.</p>
+              <p className="hint">Menja se dok je raspored prazan.</p>
             )}
 
             {/* Međusmena: poseban izbor, uz bilo koji izgled. */}
@@ -380,7 +449,7 @@ export default function ScheduleAdmin({ weekStart }) {
               }
               disabled={working || (midOn && midPlaced)}
               aria-pressed={midOn}
-              className="mt-1.5 flex w-full items-center gap-3 rounded-2xl bg-stone-100 px-3.5 py-2.5 text-left disabled:opacity-60"
+              className="mt-2 flex w-full items-center gap-3 rounded-2xl bg-stone-100 px-4 py-3.5 text-left disabled:opacity-60"
             >
               <span
                 className={cx(
@@ -401,26 +470,30 @@ export default function ScheduleAdmin({ weekStart }) {
           </div>
 
           <label className="block text-[12px] font-semibold text-stone-500">
-            Rok za prijavu
-            <div className="mt-1 flex gap-2">
+            Rok za prijavu i izmene
+            <div className="mt-1.5 space-y-2">
               <Input
                 type="datetime-local"
                 value={deadlineInput}
                 onChange={(e) => setDeadlineInput(e.target.value)}
-                className="min-w-0 flex-1"
+                className="w-full"
               />
-              <Button
-                variant="secondary"
-                className="shrink-0"
-                disabled={working || deadlineInput === toLocalInput(week.signup_deadline)}
-                onClick={() => patchWeek({ signup_deadline: fromLocalInput(deadlineInput) }, 'Rok je sačuvan.')}
-              >
-                Sačuvaj rok
-              </Button>
+              <p className="hint">Posle roka radnici šalju zahtev za izmenu, a ti ga odobravaš.</p>
+              {/* Dugme se pojavi tek kad se rok promeni. */}
+              {deadlineInput !== toLocalInput(week.signup_deadline) && (
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  disabled={working}
+                  onClick={() => patchWeek({ signup_deadline: fromLocalInput(deadlineInput) }, 'Rok je sačuvan.')}
+                >
+                  Sačuvaj rok
+                </Button>
+              )}
             </div>
           </label>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <Button
               variant={week.published ? 'secondary' : 'primary'}
               disabled={working}
@@ -442,32 +515,32 @@ export default function ScheduleAdmin({ weekStart }) {
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" size="sm" disabled={imageBusy} onClick={() => saveImage(true)}>
-              Prazan obrazac
-            </Button>
-            <button
-              type="button"
-              onClick={() => setCyr((v) => !v)}
-              aria-pressed={cyr}
-              className={cx(
-                'rounded-full px-3 py-1.5 text-xs font-semibold transition',
-                cyr ? 'bg-ink text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200',
-              )}
-            >
-              {cyr ? 'Ćirilica' : 'Latinica'}
-            </button>
+          <div className="space-y-2 border-t border-stone-100 pt-4">
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" disabled={imageBusy} onClick={() => saveImage(true)}>
+                Prazan obrazac
+              </Button>
+              <button
+                type="button"
+                onClick={() => setCyr((v) => !v)}
+                aria-pressed={cyr}
+                className={cx(
+                  'rounded-xl px-4 py-2.5 text-sm font-semibold transition',
+                  cyr ? 'bg-ink text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200',
+                )}
+              >
+                {cyr ? 'Ćirilica' : 'Latinica'}
+              </button>
+            </div>
             <Button
               variant="ghost"
-              size="sm"
-              className="ml-auto text-rose-600"
+              className="w-full text-rose-600 hover:bg-rose-50"
               onClick={() => setConfirmDelete(true)}
               disabled={working}
             >
               Obriši nedelju
             </Button>
           </div>
-
           {confirmDelete && (
             <div className="rounded-lg bg-rose-50 p-2.5 ring-1 ring-inset ring-rose-200">
               <p className="text-xs font-bold text-rose-900">Obrisati ovu nedelju?</p>

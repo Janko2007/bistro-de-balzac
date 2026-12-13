@@ -90,19 +90,23 @@ export default function MyReportsFold() {
     let active = true
     Promise.all([
       supabase.from('report_summary').select('id').contains('staff_ids', [profile.id]).eq('status', 'vracen'),
+      // Potvrđen izveštaj više ne ide u manjak — admin je zatvorio stvar.
+      supabase.from('report_summary').select('id').contains('staff_ids', [profile.id]).neq('status', 'potvrdjen'),
       supabase.from('shift_report_items').select('report_id').eq('check_status', 'fali').limit(1000),
       supabase
         .from('shift_report_staff')
         .select('report_id, profile_id, fix_requested, manjak_sent')
         .limit(3000),
-    ]).then(([returned, short, staff]) => {
+    ]).then(([returned, open, short, staff]) => {
       if (!active) return
       // Baza bez oznaka (skripta -29): važi staro — vide svi iz smene.
       const rows = staff.error ? null : (staff.data ?? [])
       const mine = (rid) => rows?.find((r) => r.report_id === rid && r.profile_id === profile.id)
 
+      const openIds = new Set((open.error ? [] : (open.data ?? [])).map((r) => r.id))
       const manjak = new Set()
       for (const row of short.error ? [] : (short.data ?? [])) {
+        if (!open.error && !openIds.has(row.report_id)) continue
         if (rows === null || mine(row.report_id)?.manjak_sent) manjak.add(row.report_id)
       }
 

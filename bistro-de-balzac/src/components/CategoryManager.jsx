@@ -167,10 +167,7 @@ export default function CategoryManager({ open, onClose, categories, items, onCh
     <>
       <Modal open={open} onClose={() => !working && onClose()} title="Kategorije" size="md">
         <div className="space-y-4">
-          <p className="text-sm text-stone-600">
-            Redosled ovde je redosled kojim radnik vidi kategorije u popisu. Strelicama ih
-            pomeraj gore-dole.
-          </p>
+          <p className="text-sm text-stone-500">Redosled kao u popisu. Strelicama ga menjaš.</p>
 
           <form onSubmit={addCategory} className="flex gap-2">
             <Input
@@ -336,7 +333,6 @@ export default function CategoryManager({ open, onClose, categories, items, onCh
       >
         <Field
           label="Novi naziv"
-          hint="Svi artikli iz ove kategorije automatski prelaze na novi naziv."
         >
           <Input
             value={editing?.name ?? ''}
@@ -366,7 +362,7 @@ export default function CategoryManager({ open, onClose, categories, items, onCh
         <div className="space-y-3">
           <Field
             label="Popisuje se na svakih (dana)"
-            hint="0 = popisuje se svaku smenu. Za žestine upiši 7."
+            hint="0 = svaka smena"
           >
             <Input
               type="number"
@@ -397,9 +393,7 @@ export default function CategoryManager({ open, onClose, categories, items, onCh
           </div>
 
           <p className="rounded-xl bg-stone-100 px-3.5 py-2.5 text-xs leading-relaxed text-stone-600">
-            Dok ne dođe red za popis, radniku se početno stanje prepisuje iz prošle smene — on
-            upisuje samo prodato, a krajnje ide sledećoj smeni. Dugmetom <b>Popiši sada</b> tražiš
-            popis i ranije.
+            Dok nije red za popis, početno se prepisuje iz prošle smene. <b>Popiši sada</b> traži popis ranije.
           </p>
         </div>
       </Modal>

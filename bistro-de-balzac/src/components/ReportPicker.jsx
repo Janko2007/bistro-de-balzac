@@ -17,7 +17,7 @@ export default function ReportPicker({
   open,
   onClose,
   title = 'Preuzmi izveštaj',
-  description = 'Otvoriće se uredan izveštaj — tu biraš „Sačuvaj kao PDF“ ili štampač.',
+  description = 'Otvara se izveštaj za PDF ili štampu.',
   options = [],
   confirmLabel = 'Preuzmi',
   onConfirm,

@@ -57,7 +57,7 @@ export default function InstallPrompt() {
           <p className="text-sm font-bold text-stone-900">Instaliraj aplikaciju</p>
           {deferred ? (
             <p className="mt-0.5 text-xs text-stone-600">
-              Dodaj je na početni ekran — otvara se kao prava aplikacija, bez pretraživača.
+              Dodaj je na početni ekran.
             </p>
           ) : (
             <p className="mt-0.5 text-xs text-stone-600">

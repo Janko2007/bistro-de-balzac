@@ -146,10 +146,12 @@ export default function ReportListItem({
           {formatMoney(report.total_amount, false)}
         </span>
         <Badge
-          className={`${STATUS_STYLES[report.status]} whitespace-nowrap !px-1.5 !py-0.5 !text-[10px]`}
+          className={`${
+            alert === 'manjak' ? 'bg-rose-100 text-rose-700 ring-rose-600/20' : STATUS_STYLES[report.status]
+          } whitespace-nowrap !px-1.5 !py-0.5 !text-[10px]`}
         >
-          {/* Kraće nego u radnikovom spisku, da keš i kartice uvek stanu u jedan red. */}
-          {report.status === 'vracen' ? 'Na ispravci' : STATUS_LABELS[report.status]}
+          {/* Manjak stoji umesto stanja izveštaja. Kraće nego u radnikovom spisku, da keš i kartice stanu u jedan red. */}
+          {alert === 'manjak' ? 'Manjak' : report.status === 'vracen' ? 'Na ispravci' : STATUS_LABELS[report.status]}
         </Badge>
       </span>
     </Link>

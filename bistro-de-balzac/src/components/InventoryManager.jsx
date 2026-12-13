@@ -118,7 +118,7 @@ export default function InventoryManager({ open, onClose, items, categories, onC
     if (!open) return
     const next = {}
     for (const c of activeCategories) {
-      next[c.id] = { days: String(c.count_every_days ?? 0), on: c.count_on ?? '' }
+      next[c.id] = { days: String(c.count_every_days ?? 0), on: c.count_on ?? '', shift: c.count_shift ?? '' }
     }
     setPlan(next)
   }, [open, activeCategories])
@@ -219,11 +219,25 @@ export default function InventoryManager({ open, onClose, items, categories, onC
         // Datum ima smisla samo kad se grupa ne popisuje svaku smenu.
         let days = Math.max(0, Math.round(Number(p.days) || 0))
         if (on && days === 0) days = 7
-        if (days === Number(c.count_every_days ?? 0) && (on ?? null) === (c.count_on ?? null)) continue
-        const { error } = await supabase
+        const shift = on ? p.shift || null : null
+        if (
+          days === Number(c.count_every_days ?? 0) &&
+          (on ?? null) === (c.count_on ?? null) &&
+          (shift ?? null) === (c.count_shift ?? null)
+        ) {
+          continue
+        }
+        let { error } = await supabase
           .from('categories')
-          .update({ count_every_days: days, count_on: on })
+          .update({ count_every_days: days, count_on: on, count_shift: shift })
           .eq('id', c.id)
+        // Baza bez skripte -32 nema kolonu za smenu — datum se ipak snima.
+        if (error && /count_shift/.test(error.message ?? '')) {
+          ;({ error } = await supabase
+            .from('categories')
+            .update({ count_every_days: days, count_on: on })
+            .eq('id', c.id))
+        }
         if (error) throw error
       }
       toast.success('Raspored je sačuvan.')
@@ -482,12 +496,11 @@ export default function InventoryManager({ open, onClose, items, categories, onC
         {tab === 'raspored' && (
           <div className="space-y-3">
             <p className="text-sm text-stone-600">
-              Na koliko dana se grupa popisuje i kog datuma je sledeći popis. Na taj dan radnik u smeni
-              upisuje početno stanje. Prazno = ne zakazuje se.
+              Na koliko dana se grupa popisuje, kog dana i u kojoj smeni je sledeći popis. Radnik u toj smeni vidi obaveštenje.
             </p>
             <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200">
               {activeCategories.map((c) => {
-                const p = plan[c.id] ?? { days: '0', on: '' }
+                const p = plan[c.id] ?? { days: '0', on: '', shift: '' }
                 const auto = nextCountOn(c)
                 return (
                   <li key={c.id} className="px-3 py-3">
@@ -514,6 +527,28 @@ export default function InventoryManager({ open, onClose, items, categories, onC
                         />
                       </label>
                     </div>
+                    {p.on && (
+                      <div className="mt-2 grid grid-cols-3 gap-1.5">
+                        {[
+                          ['', 'Prva'],
+                          ['medjusmena', 'Među'],
+                          ['druga', 'Druga'],
+                        ].map(([value, label]) => (
+                          <button
+                            key={value || 'prva'}
+                            type="button"
+                            onClick={() => setPlan((s) => ({ ...s, [c.id]: { ...p, shift: value } }))}
+                            aria-pressed={(p.shift || '') === value}
+                            className={cx(
+                              'rounded-xl px-2 py-2 text-[13px] font-semibold transition',
+                              (p.shift || '') === value ? 'bg-ink text-white' : 'bg-stone-100 text-stone-600',
+                            )}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <p className="mt-1.5 text-[11px] text-stone-400">
                       {Number(c.count_every_days) > 0
                         ? `Sada: na ${c.count_every_days} dana${auto ? ` · sledeći ${formatDate(auto)}` : ''}`
