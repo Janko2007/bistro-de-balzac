@@ -8,6 +8,7 @@ export async function loadCategories() {
   // Redom od najnovije do najstarije baze: sa zakazanim datumom popisa (-21),
   // sa retkim popisivanjem (-11), pa osnovne kolone.
   const attempts = [
+    'id, name, sort_order, is_active, count_every_days, last_count_on, count_due, count_on, count_shift',
     'id, name, sort_order, is_active, count_every_days, last_count_on, count_due, count_on',
     'id, name, sort_order, is_active, count_every_days, last_count_on, count_due',
     'id, name, sort_order, is_active',
@@ -37,6 +38,7 @@ export async function loadCategories() {
     last_count_on: c.last_count_on ?? null,
     count_due: c.count_due === true,
     count_on: c.count_on ?? null,
+    count_shift: c.count_shift ?? null,
   }))
 }
 
@@ -55,7 +57,9 @@ function daysBetween(fromISO, toISO) {
  * Žestine stoje na 7 dana: tada se popisuju samo kad prođe nedelja od
  * poslednjeg popisa, ili kad admin zatraži popis dugmetom.
  */
-export function isCountDue(category, dateISO) {
+const SHIFT_ORDER = { prva: 1, medjusmena: 2, druga: 3 }
+
+export function isCountDue(category, dateISO, shift) {
   const every = Number(category?.count_every_days ?? 0)
   if (!(every > 0)) return true
   if (category.count_due) return true
@@ -65,13 +69,17 @@ export function isCountDue(category, dateISO) {
     category.count_on <= dateISO &&
     (!category.last_count_on || category.last_count_on < category.count_on)
   ) {
+    // Admin je izabrao smenu: tog dana važi tek od te smene nadalje.
+    if (category.count_shift && category.count_on === dateISO && shift) {
+      return (SHIFT_ORDER[shift] ?? 0) >= (SHIFT_ORDER[category.count_shift] ?? 0)
+    }
     return true
   }
   if (!category.last_count_on) return true
   return daysBetween(category.last_count_on, dateISO) >= every
 }
 
-/** Datum sledećeg popisa, ili null ako se grupa popisuje svaku smenu. */
+/** Da li je popis baš za ovu smenu zatražio admin (zakazan datum + smena, ili dugme , ili null ako se grupa popisuje svaku smenu. */
 export function nextCountOn(category) {
   const every = Number(category?.count_every_days ?? 0)
   if (!(every > 0)) return null
@@ -86,9 +94,9 @@ export function nextCountOn(category) {
 }
 
 /** Nazivi grupa koje se danas NE popisuju — njima se početno prepisuje. */
-export function carriedCategoryNames(categories, dateISO) {
+export function carriedCategoryNames(categories, dateISO, shift) {
   return new Set(
-    categories.filter((c) => c.is_active && !isCountDue(c, dateISO)).map((c) => c.name),
+    categories.filter((c) => c.is_active && !isCountDue(c, dateISO, shift)).map((c) => c.name),
   )
 }
 
@@ -108,4 +116,16 @@ export function categoryComparator(categories) {
     const ib = index.has(b) ? index.get(b) : Number.MAX_SAFE_INTEGER
     return ia - ib || a.localeCompare(b, 'sr')
   }
+}
+
+/** Da li je popis baš za ovu smenu zatražio admin (zakazan datum + smena, ili dugme „Popiši sada“). */
+export function adminAsksCount(category, dateISO, shift) {
+  if (!(Number(category?.count_every_days) > 0) || !category.is_active) return false
+  if (category.count_due) return true
+  return !!(
+    category.count_on &&
+    category.count_on <= dateISO &&
+    (!category.last_count_on || category.last_count_on < category.count_on) &&
+    isCountDue(category, dateISO, shift)
+  )
 }

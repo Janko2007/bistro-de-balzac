@@ -338,3 +338,75 @@ export async function loadPeople() {
   if (error) throw error
   return data ?? []
 }
+
+/* ------------------------------------------------------------------ */
+/*  Zahtevi za izmenu prijave (posle roka)                              */
+/* ------------------------------------------------------------------ */
+const REQUEST_COLUMNS = 'id, week_id, profile_id, items, note, status, created_at'
+
+/** Radnikov poslednji zahtev za nedelju (ili null). */
+export async function loadMyChangeRequest(weekId, profileId) {
+  const { data, error } = await supabase
+    .from('schedule_change_requests')
+    .select(REQUEST_COLUMNS)
+    .eq('week_id', weekId)
+    .eq('profile_id', profileId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error) throw error
+  return (data ?? [])[0] ?? null
+}
+
+/** Radnik šalje zahtev: željene smene (`items`) i napomena. */
+export async function sendChangeRequest(weekId, profileId, items, note) {
+  const { data, error } = await supabase
+    .from('schedule_change_requests')
+    .insert({ week_id: weekId, profile_id: profileId, items, note: note?.trim() || null })
+    .select(REQUEST_COLUMNS)
+    .single()
+  if (error) throw error
+  return data
+}
+
+/** Admin: svi zahtevi za nedelju koji čekaju odluku. */
+export async function loadPendingRequests(weekId) {
+  const { data, error } = await supabase
+    .from('schedule_change_requests')
+    .select(REQUEST_COLUMNS)
+    .eq('week_id', weekId)
+    .eq('status', 'ceka')
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return data ?? []
+}
+
+/**
+ * Admin odlučuje. Odobravanje menja radnikove prijave: stare se brišu, upisuju
+ * se tražene smene sa napomenom. Odbijanje ništa ne menja.
+ */
+export async function decideChangeRequest(request, approve) {
+  if (approve) {
+    const del = await supabase
+      .from('schedule_signups')
+      .delete()
+      .eq('week_id', request.week_id)
+      .eq('profile_id', request.profile_id)
+    if (del.error) throw del.error
+    const rows = (request.items ?? []).map((it) => ({
+      week_id: request.week_id,
+      profile_id: request.profile_id,
+      day: it.day,
+      shift: it.shift,
+      note: request.note ?? null,
+    }))
+    if (rows.length > 0) {
+      const ins = await supabase.from('schedule_signups').insert(rows)
+      if (ins.error) throw ins.error
+    }
+  }
+  const { error } = await supabase
+    .from('schedule_change_requests')
+    .update({ status: approve ? 'odobren' : 'odbijen', decided_at: new Date().toISOString() })
+    .eq('id', request.id)
+  if (error) throw error
+}
