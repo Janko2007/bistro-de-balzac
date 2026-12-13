@@ -144,7 +144,7 @@ export default function ReportDetail() {
         staff:shift_report_staff ( wage_override, profile:profiles ( id, full_name, pay_model, daily_wage ) ),
         items:shift_report_items (
           id, item_id, item_name, unit, category,
-          qty_start, qty_added, qty_new, qty_sold, qty_end, is_counter, note${withCheck ? ', check_status, check_qty' : ''}
+          qty_start, qty_added, qty_new, qty_sold, qty_end, is_counter, count_mode, note${withCheck ? ', check_status, check_qty' : ''}
         ),
         images:report_images ( id, storage_path, created_at )
       `,
@@ -324,6 +324,22 @@ export default function ReportDetail() {
       return next
     })
   }
+
+  /* Količina iz naziva: „Heineken 0,35“ → 0,35 l. Ako je u smeni prodato 2,
+     ukupno je 0,70 l — dodatni obračun uz prodate artikle. */
+  const volumeRows = useMemo(() => {
+    const out = []
+    for (const i of report?.items ?? []) {
+      const sold = Number(i.qty_sold ?? 0)
+      const m = String(i.item_name ?? '').match(/(\d+[.,]\d+)/)
+      if (!m || !(sold > 0)) continue
+      const size = parseFloat(m[1].replace(',', '.'))
+      if (!(size > 0)) continue
+      out.push({ name: i.item_name, size, sold, total: Math.round(size * sold * 100) / 100 })
+    }
+    return out
+  }, [report])
+  const volumeTotal = volumeRows.reduce((s, r) => s + r.total, 0)
 
   const soldTotal = useMemo(
     () => (report?.items ?? []).reduce((sum, i) => sum + Number(i.qty_sold ?? 0), 0),
@@ -1414,15 +1430,15 @@ export default function ReportDetail() {
                                 <span className="ml-1.5 text-xs text-stone-400">{item.unit}</span>
                               </td>
                               <td className="px-2 py-2 text-right tabular-nums text-stone-500">
-                                {formatQty(item.qty_start)}
+                                {item.count_mode === 'prodato' ? '—' : formatQty(item.qty_start)}
                               </td>
                               {/* Brojač se ne dopunjava — „dodato“ i „novo
                                   stanje“ kod njega nemaju smisla. */}
                               <td className="px-2 py-2 text-right tabular-nums text-stone-500">
-                                {item.is_counter ? '—' : formatQty(item.qty_added)}
+                                {item.is_counter || item.count_mode === 'prodato' ? '—' : formatQty(item.qty_added)}
                               </td>
                               <td className="px-2 py-2 text-right tabular-nums text-stone-500">
-                                {item.is_counter ? '—' : formatQty(item.qty_new)}
+                                {item.is_counter || item.count_mode === 'prodato' ? '—' : formatQty(item.qty_new)}
                               </td>
                               <td
                                 className={cx(
@@ -1437,7 +1453,7 @@ export default function ReportDetail() {
                                 {formatQty(item.qty_sold)}
                               </td>
                               <td className="px-2 py-2 text-right font-semibold tabular-nums text-stone-700">
-                                {formatQty(item.qty_end)}
+                                {item.count_mode === 'prodato' ? '—' : formatQty(item.qty_end)}
                               </td>
                               <td className="px-4 py-2">
                                 {item.id && isAdmin ? (
@@ -1523,6 +1539,29 @@ export default function ReportDetail() {
                 </div>
               )
             })}
+
+            {/* Dodatni obračun: količina iz naziva × prodato (npr. 0,35 × 2 = 0,7 l). */}
+            {itemFilter === 'sve' && volumeRows.length > 0 && (
+              <div className="border-t border-stone-100 px-4 py-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="eyebrow">Prodato u litrima</p>
+                  <p className="text-sm font-extrabold tabular-nums text-stone-900">
+                    {formatQty(Math.round(volumeTotal * 100) / 100)} l
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  {volumeRows.map((r) => (
+                    <div key={r.name} className="flex items-center justify-between gap-3 text-[13px]">
+                      <span className="min-w-0 truncate text-stone-600">{r.name}</span>
+                      <span className="shrink-0 tabular-nums text-stone-500">
+                        {formatQty(r.sold)} × {formatQty(r.size)} ={' '}
+                        <b className="text-stone-800">{formatQty(r.total)} l</b>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Card>

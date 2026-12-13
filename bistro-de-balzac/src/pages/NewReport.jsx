@@ -68,12 +68,15 @@ const EMPTY_ROW = { s: '', d: '', p: '', e: '' }
  *   zalihe   upisuje se PRODATO    krajnje = (početno + dodato) − prodato
  *   brojac   upisuje se PRODATO    krajnje = početno + prodato      (espresso)
  *   krajnje  upisuje se KRAJNJE    prodato = (početno + dodato) − krajnje (voće)
+ *   prodato  upisuje se samo PRODATO, bez početnog i krajnjeg (burići piva)
  *
  * `is_counter` je stariji način zapisa — poštuje se zbog baza u kojima još
  * nije pokrenuta skripta sa `count_mode`.
  */
 function modeOf(item) {
-  if (item?.count_mode === 'brojac' || item?.count_mode === 'krajnje') return item.count_mode
+  if (item?.count_mode === 'brojac' || item?.count_mode === 'krajnje' || item?.count_mode === 'prodato') {
+    return item.count_mode
+  }
   if (item?.count_mode === 'zalihe') return 'zalihe'
   return item?.is_counter ? 'brojac' : 'zalihe'
 }
@@ -111,6 +114,7 @@ function soldOf(row, mode) {
 /** Krajnje stanje — kod „krajnje“ ga radnik upisuje, inače se računa. */
 function endOf(row, mode) {
   if (mode === 'krajnje') return parseNumber(row.e)
+  if (mode === 'prodato') return 0
   const start = parseNumber(row.s)
   const sold = parseNumber(row.p)
   return mode === 'brojac' ? round2(start + sold) : round2(start + parseNumber(row.d) - sold)
@@ -654,7 +658,7 @@ export default function NewReport() {
       // Prodato veće od novog stanja (ili krajnje veće od njega) — red se ne
       // upisuje dok se ne ispravi, pa ga kolega ne pregazi. Brojač nema to
       // ograničenje: kod njega krajnje samo raste.
-      if (isDone(row) && mode !== 'brojac' && soldOf(row, mode) < 0) return
+      if (isDone(row) && mode !== 'brojac' && mode !== 'prodato' && soldOf(row, mode) < 0) return
 
       let error = null
       if (blank) {
@@ -672,8 +676,8 @@ export default function NewReport() {
             item_name: item.name,
             unit: item.unit,
             category: item.category,
-            qty_start: toDb(row.s),
-            qty_added: toDb(row.d),
+            qty_start: mode === 'prodato' ? null : toDb(row.s),
+            qty_added: mode === 'prodato' ? null : toDb(row.d),
             // Prazno polje je nula — artikal koji nije prodavan radnik
             // ostavlja prazan. Šta se upisuje a šta računa zavisi od načina
             // popisa (zalihe, brojač ili krajnje stanje).
@@ -1077,6 +1081,7 @@ export default function NewReport() {
     const exact = endsFor === reportId
 
     for (const item of items) {
+      if (modeOf(item) === 'prodato') continue
       if (!carriedCats.has(item.category) || !lastEnds.has(item.id)) continue
       if (dirtyItems.current.has(item.id)) continue
 
@@ -1126,7 +1131,7 @@ export default function NewReport() {
     () =>
       items.filter(
         (i) =>
-          isDone(rows[i.id]) && modeOf(i) !== 'brojac' && soldOf(rows[i.id] ?? EMPTY_ROW, modeOf(i)) < 0,
+          isDone(rows[i.id]) && modeOf(i) !== 'brojac' && modeOf(i) !== 'prodato' && soldOf(rows[i.id] ?? EMPTY_ROW, modeOf(i)) < 0,
       ).length,
     [items, rows],
   )
@@ -1887,9 +1892,10 @@ export default function NewReport() {
                     const mode = modeOf(item)
                     const counter = mode === 'brojac'
                     const endInput = mode === 'krajnje'
+                    const onlySold = mode === 'prodato'
                     const end = endOf(row, mode)
                     const sold = soldOf(row, mode)
-                    const bad = done && mode !== 'brojac' && sold < 0
+                    const bad = done && mode !== 'brojac' && !onlySold && sold < 0
 
                     return (
                       <div
@@ -1907,6 +1913,7 @@ export default function NewReport() {
                             {item.unit}
                             {counter && ' · brojač'}
                             {endInput && ' · upisuje se krajnje'}
+                            {onlySold && ' · samo prodato'}
                           </p>
                         </div>
 
@@ -1914,11 +1921,11 @@ export default function NewReport() {
                           {COLUMNS.map((c) => {
                             /* Brojač nema „dodato“ — ništa se ne dopunjava.
                                Kod „krajnje“ se prodato ne kuca nego računa. */
-                            const prazno = counter && c.key === 'd'
+                            const prazno = (counter && c.key === 'd') || (onlySold && c.key !== 'p')
                             const racunato = endInput && c.key === 'p'
                             /* Grupa koja se danas ne popisuje: početno je
                                prepisano iz prošle smene i ne kuca se. */
-                            const prepisano = carried && c.key === 's'
+                            const prepisano = carried && c.key === 's' && !onlySold
 
                             if (prepisano) {
                               return (
@@ -1976,7 +1983,11 @@ export default function NewReport() {
                           })}
 
                           {/* Kod „krajnje“ je ovo polje za unos, inače računat broj. */}
-                          {endInput ? (
+                          {onlySold ? (
+                            <span className="w-[70px] shrink-0 text-right text-base font-extrabold tabular-nums text-stone-300">
+                              —
+                            </span>
+                          ) : endInput ? (
                             <input
                               type="number"
                               inputMode="decimal"

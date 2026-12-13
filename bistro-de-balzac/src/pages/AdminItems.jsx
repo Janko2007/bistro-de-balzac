@@ -39,7 +39,7 @@ const emptyForm = {
 
 /** Način popisa — starije baze imaju samo `is_counter`. */
 const modeOf = (item) =>
-  item?.count_mode === 'brojac' || item?.count_mode === 'krajnje'
+  item?.count_mode === 'brojac' || item?.count_mode === 'krajnje' || item?.count_mode === 'prodato'
     ? item.count_mode
     : item?.count_mode === 'zalihe'
       ? 'zalihe'
@@ -47,7 +47,7 @@ const modeOf = (item) =>
         ? 'brojac'
         : 'zalihe'
 
-const MODE_LABEL = { brojac: 'brojač', krajnje: 'krajnje stanje' }
+const MODE_LABEL = { brojac: 'brojač', krajnje: 'krajnje stanje', prodato: 'samo prodato' }
 
 export default function AdminItems({ embedded = false }) {
   const toast = useToast()
@@ -635,6 +635,7 @@ export default function AdminItems({ embedded = false }) {
                   'Krajnje stanje',
                   'Upisuje se krajnje. Prodato = (početno + dodato) − krajnje (voće).',
                 ],
+                ['prodato', 'Samo prodato', 'Upisuje se samo prodato, bez početnog i krajnjeg (burići piva).'],
               ].map(([value, title, hint]) => (
                 <button
                   key={value}
